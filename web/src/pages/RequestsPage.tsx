@@ -1,8 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Ban, Brain, Check, CircleAlert, CircleCheck, CircleX, Globe, KeyRound, LoaderCircle, RefreshCw, ScrollText } from 'lucide-react';
+import { ArrowRight, Ban, Brain, Check, CircleAlert, CircleCheck, CircleX, Download, Globe, KeyRound, LoaderCircle, RefreshCw, ScrollText } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useInRouterContext, useSearchParams } from 'react-router';
 
+import { apiBase, qs } from '../api/client';
 import { keys, useProviders, useRequest, useRequestBody, useRequestRate, useRequests, useTunnel, type RequestQuery } from '../api/hooks';
 import { useLiveRequest, useLiveRequestFeed, useLiveRequestList, useLiveRequestsConnected } from '../api/liveRequests';
 import { REQUEST_BODY_PARTS, type ClientKind, type RateStats, type RequestBodyKey, type RequestDetail, type RequestRouting, type RequestSummary } from '../api/types';
@@ -18,7 +19,7 @@ import { EMPTY_REQUEST_FILTERS, originQuery, RequestFilters, type RequestFilterI
 import { ContextFillCell, ContextSection } from '../components/ContextFill';
 import { CacheUsageCell, TokenTotalsCell, TokenTypeLabel, TokenUsageSummary } from '../components/TokenUsage';
 import { Badge, Button, CodeBlock, DetailSection, EmptyState, KV, Spinner } from '../components/ui/controls';
-import { errorText, Sheet } from '../components/ui/overlays';
+import { errorText, Sheet, useFeedback } from '../components/ui/overlays';
 import { useI18n, type MessageKey, type TFunction } from '../i18n';
 import { zh } from '../i18n/messages';
 import { cn } from '../lib/cn';
@@ -113,6 +114,8 @@ function RequestsView({
   onFiltersChange?: (model: string, filters: RequestFilterValues) => void;
 }) {
   const { t } = useI18n();
+  const { toast } = useFeedback();
+  const [exporting, setExporting] = useState(false);
   const [model, setModel] = useState(initial?.model ?? '');
   const [filters, setFilters] = useState<RequestFilterValues>(initial?.filters ?? EMPTY_REQUEST_FILTERS);
   const [page, setPage] = useState(1);
@@ -185,6 +188,41 @@ function RequestsView({
     setPage(1);
   }, []);
 
+  // Downloads the stored requests under the current filters as CSV (metadata only; the server caps the row count).
+  const exportCsv = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const res = await fetch(`${apiBase()}/api/requests/export${qs({ ...listFilters, model: debouncedModel })}`, { credentials: 'include' });
+      if (!res.ok) {
+        let message = `HTTP ${res.status}`;
+        try {
+          message = (JSON.parse(await res.text()) as { error?: string }).error || message;
+        } catch {
+          // not JSON: keep the status text
+        }
+        throw new Error(message);
+      }
+      const blob = await res.blob();
+      const disposition = res.headers.get('Content-Disposition') ?? '';
+      const name = /filename\*?=(?:UTF-8''|"?)([^";]+)/i.exec(disposition)?.[1];
+      const url = URL.createObjectURL(blob);
+      try {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name ? decodeURIComponent(name) : 'astra-requests.csv';
+        a.click();
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      toast(t('requests.export.done'), 'success');
+    } catch (e) {
+      toast(errorText(e), 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <Page
       title={t('nav.requests')}
@@ -193,6 +231,14 @@ function RequestsView({
         <>
           {data && <TotalCost nanos={data.totalCostNanoUsd} />}
           <LiveRate rate={rate.data} />
+          <Button
+            variant="plain"
+            icon={exporting ? <LoaderCircle className="size-4 animate-spin" /> : <Download className="size-4" />}
+            disabled={exporting || !data}
+            onClick={() => void exportCsv()}
+          >
+            {t('requests.export')}
+          </Button>
           <Button
             variant="plain"
             icon={<RefreshCw className={cn('size-4', requests.isFetching && 'animate-spin')} />}

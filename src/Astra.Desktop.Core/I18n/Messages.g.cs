@@ -225,6 +225,8 @@ internal static class Messages
         "requests.empty",
         "requests.empty.detail",
         "requests.page",
+        "requests.export",
+        "requests.export.done",
         "requests.filters",
         "requests.addFilter",
         "requests.openDetail",
@@ -4145,6 +4147,8 @@ internal static class Messages
             case "requests.empty": return "没有请求记录";
             case "requests.empty.detail": return "经过 Astra 的每次请求都会记录在这里，包括逐项 token 与计费明细。";
             case "requests.page": return "第 {page} / {pages} 页";
+            case "requests.export": return "导出 CSV";
+            case "requests.export.done": return "请求日志已导出";
             case "requests.filters": return "当前筛选";
             case "requests.addFilter": return "添加筛选";
             case "requests.openDetail": return "查看 {model} 的请求详情";
@@ -8067,6 +8071,8 @@ internal static class Messages
             case "requests.empty": return "No requests";
             case "requests.empty.detail": return "Every request through Astra is logged here with per-token-type billing details.";
             case "requests.page": return "Page {page} of {pages}";
+            case "requests.export": return "Export CSV";
+            case "requests.export.done": return "Request log exported";
             case "requests.filters": return "Active filters";
             case "requests.addFilter": return "Add filter";
             case "requests.openDetail": return "Open request details for {model}";

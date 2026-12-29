@@ -670,6 +670,29 @@ public sealed class RequestRepository
     }
 
     /// <summary>
+    /// The rows matching the <see cref="RequestQuery"/> filters (same predicates as <see cref="QueryAsync"/>, Page and
+    /// PageSize ignored), newest first, at most <paramref name="limit"/>; the CSV export reads these.
+    /// </summary>
+    public async Task<List<RequestRecord>> ExportAsync(RequestQuery query, int limit, CancellationToken ct = default)
+    {
+        var p = new
+        {
+            from = query.From is { } from ? DateTimeOffsetHandler.ToStorage(from) : null,
+            to = query.To is { } to ? DateTimeOffsetHandler.ToStorage(to) : null,
+            client_kind = query.ClientKind,
+            token_id = query.TokenId,
+            provider_id = query.ProviderId,
+            model = LikePattern(query.Model),
+            status = query.Status,
+            remote = query.Remote is { } remote ? (long?)(remote ? 1 : 0) : null,
+            limit = Math.Max(1, limit),
+        };
+        await using var conn = await _factory.OpenAsync(ct);
+        return (await conn.QueryAsync<RequestRecord>(
+            $"{RequestSelect}{RequestWhereSql} ORDER BY started_at_utc DESC, id DESC LIMIT @limit", p)).ToList();
+    }
+
+    /// <summary>
     /// Aggregates a short trailing window (the live RPM / TPM readout) under the <see cref="RequestQuery"/>
     /// filters — same model contains-match and status handling as <see cref="QueryAsync"/>; Page/PageSize ignored.
     /// </summary>

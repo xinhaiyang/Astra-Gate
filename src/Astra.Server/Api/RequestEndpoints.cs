@@ -49,21 +49,22 @@ public static class RequestEndpoints
         app.MapGet("/api/requests", async (HttpContext http, AstraDatabase db, CancellationToken ct) =>
         {
             var q = http.Request.Query;
-            var query = new RequestQuery
-            {
-                From = ParseTime(q["from"]),
-                To = ParseTime(q["to"]),
-                ClientKind = Str(q["client"]),
-                TokenId = Str(q["token"]),
-                ProviderId = Str(q["provider"]),
-                Model = Str(q["model"]),
-                Status = Str(q["status"]),
-                Remote = Origin(q["origin"]),
-                Page = int.TryParse(q["page"], out var page) ? Math.Max(1, page) : 1,
-                PageSize = int.TryParse(q["pageSize"], out var size) ? Math.Clamp(size, 1, 500) : 50,
-            };
+            var query = ParseListQuery(q,
+                int.TryParse(q["page"], out var page) ? Math.Max(1, page) : 1,
+                int.TryParse(q["pageSize"], out var size) ? Math.Clamp(size, 1, 500) : 50);
             var result = await db.Requests.QueryAsync(query, ct);
             return Results.Ok(new RequestPageDto(result.Items.Select(ToSummary).ToList(), result.Total, result.Page, result.PageSize, result.TotalCostNanoUsd));
+        });
+
+        // CSV export of the request log under the same filters as the list above (metadata only, no bodies), newest
+        // first. UTF-8 with a BOM so Excel opens Chinese text correctly; at most RequestExport.MaxRows rows.
+        app.MapGet("/api/requests/export", async (HttpContext http, AstraDatabase db, CancellationToken ct) =>
+        {
+            var query = ParseListQuery(http.Request.Query, page: 1, pageSize: 0);
+            var (bytes, truncated) = await RequestExport.CsvAsync(db, query, ct);
+            if (truncated) http.Response.Headers["X-Astra-Export-Truncated"] = "true";
+            var name = $"astra-requests-{DateTimeOffset.Now:yyyyMMdd-HHmmss}.csv";
+            return Results.File(bytes, "text/csv; charset=utf-8", name);
         });
 
         // Live request log (server-sent events): the in-flight snapshot first, then changes as they happen (coalesced
@@ -543,6 +544,21 @@ public static class RequestEndpoints
             return JsonValue.Create(json);
         }
     }
+
+    /// <summary>The list filters (<see cref="RequestQuery"/>) shared by GET /api/requests and its CSV export.</summary>
+    private static RequestQuery ParseListQuery(IQueryCollection q, int page, int pageSize) => new()
+    {
+        From = ParseTime(q["from"]),
+        To = ParseTime(q["to"]),
+        ClientKind = Str(q["client"]),
+        TokenId = Str(q["token"]),
+        ProviderId = Str(q["provider"]),
+        Model = Str(q["model"]),
+        Status = Str(q["status"]),
+        Remote = Origin(q["origin"]),
+        Page = page,
+        PageSize = pageSize,
+    };
 
     internal static (string Name, DateTimeOffset From, DateTimeOffset To) Range(string? range)
     {
